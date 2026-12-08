@@ -1,0 +1,234 @@
+import { useEffect, useMemo, useState } from "react";
+import { Check, Copy, Download, Loader2, Sparkles, Trash2 } from "lucide-react";
+import { HistoryItem } from "../types/quill";
+import { countWords, downloadTextFile } from "../utils/textDiff";
+
+interface HumanizerToolProps {
+  onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
+  prefillText?: string;
+  userToken: string | null;
+  onRequireAuth: () => void;
+}
+
+const TONES = ["Natural", "Basic", "Conversational", "Academic"];
+
+export function HumanizerTool({
+  onSaveHistory,
+  prefillText,
+  userToken,
+  onRequireAuth,
+}: HumanizerToolProps) {
+  const [inputText, setInputText] = useState("");
+  const [outputText, setOutputText] = useState("");
+  const [improvements, setImprovements] = useState<string[]>([]);
+  const [tone, setTone] = useState("Natural");
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (prefillText) setInputText(prefillText);
+  }, [prefillText]);
+
+  const inputWords = useMemo(() => countWords(inputText), [inputText]);
+  const outputWords = useMemo(() => countWords(outputText), [outputText]);
+
+  const handleHumanize = async () => {
+    if (!userToken) {
+      onRequireAuth();
+      return;
+    }
+    if (!inputText.trim()) {
+      setErrorMsg("Enter text to humanize.");
+      return;
+    }
+    setErrorMsg("");
+    setIsLoading(true);
+
+    try {
+      const res = await fetch("/api/humanize", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${userToken}`,
+        },
+        body: JSON.stringify({ text: inputText, tone }),
+      });
+      if (res.status === 401) {
+        onRequireAuth();
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Humanization failed.");
+
+      setOutputText(data.humanizedText || "");
+      setImprovements(data.improvements || []);
+
+      onSaveHistory({
+        tool: "humanizer",
+        title: `${tone} Humanizer`,
+        inputPreview: inputText.trim().slice(0, 90),
+        outputPreview: (data.humanizedText || "").trim().slice(0, 90),
+        inputText,
+        outputText: data.humanizedText || "",
+        meta: `${tone} · ${countWords(data.humanizedText || "")} words`,
+      });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Humanization failed.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!outputText) return;
+    await navigator.clipboard.writeText(outputText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <div className="bg-white dark:bg-[#131920] border border-[#E5E9EC] dark:border-[#242D37] rounded-xl overflow-hidden shadow-xs">
+      <div className="px-4 py-2.5 border-b border-[#E5E9EC] dark:border-[#242D37] flex flex-wrap items-center justify-between gap-3 bg-[#FAFBFD] dark:bg-[#161D25]">
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8] mr-1">
+            Voice:
+          </span>
+          {TONES.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTone(t)}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                tone === t
+                  ? "bg-[#ECFDF3] dark:bg-[#192F22] text-[#499557] dark:text-[#6EE787]"
+                  : "text-[#4A5568] dark:text-[#A0AEC0] hover:bg-[#F1F5F9] dark:hover:bg-[#1E2732]"
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+          Removes robotic transitions & improves natural flow
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#E5E9EC] dark:divide-[#242D37]">
+        <div className="flex flex-col min-h-[380px]">
+          <div className="flex-1 p-5">
+            <textarea
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              placeholder="Paste stiff or AI-drafted text to rewrite with natural human cadence..."
+              aria-label="Text to humanize"
+              className="w-full h-full min-h-[280px] resize-none bg-transparent text-[15.5px] leading-[1.7] text-[#1E242B] dark:text-[#EDF2F7] placeholder:text-[#94A3B8] focus:outline-none quill-scroll"
+            />
+          </div>
+
+          <div className="px-4 py-3 border-t border-[#E5E9EC] dark:border-[#242D37] flex items-center justify-between bg-[#FAFBFD] dark:bg-[#161D25]">
+            <div className="flex items-center gap-3">
+              {inputText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInputText("");
+                    setOutputText("");
+                    setImprovements([]);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B] hover:text-[#DC2626] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear</span>
+                </button>
+              )}
+              <span className="text-xs font-mono tabular-nums text-[#64748B] dark:text-[#94A3B8]">
+                {inputWords} words
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleHumanize}
+              disabled={isLoading}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold bg-[#499557] hover:bg-[#3B8249] disabled:opacity-60 text-white transition-colors cursor-pointer"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Humanizing...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4" />
+                  <span>Humanize Text</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col min-h-[380px] bg-[#FCFDFD] dark:bg-[#10151B]">
+          <div className="flex-1 p-5 overflow-y-auto quill-scroll">
+            {errorMsg ? (
+              <div className="p-3.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-xs text-[#991B1B]">
+                {errorMsg}
+              </div>
+            ) : outputText ? (
+              <div className="space-y-4">
+                <p className="text-[15.5px] leading-[1.75] text-[#1E242B] dark:text-[#EDF2F7] whitespace-pre-wrap">
+                  {outputText}
+                </p>
+
+                {improvements.length > 0 && (
+                  <div className="pt-4 border-t border-[#E5E9EC] dark:border-[#242D37]">
+                    <div className="text-xs font-semibold text-[#1E242B] dark:text-white mb-2">
+                      Editorial refinements made:
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-[#4A5568] dark:text-[#A0AEC0] list-disc pl-4">
+                      {improvements.map((imp, idx) => (
+                        <li key={idx}>{imp}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="h-full flex flex-col items-center justify-center text-center py-12 px-4">
+                <p className="text-sm font-medium text-[#64748B] dark:text-[#94A3B8]">
+                  Humanized prose will appear here.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <div className="px-4 py-3 border-t border-[#E5E9EC] dark:border-[#242D37] flex items-center justify-between bg-[#FAFBFD] dark:bg-[#161D25]">
+            <span className="text-xs font-mono tabular-nums text-[#64748B] dark:text-[#94A3B8]">
+              {outputWords} words
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => downloadTextFile("quillbot-humanized.txt", outputText)}
+                disabled={!outputText}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1C252F] text-[#334155] dark:text-[#E2E8F0] disabled:opacity-40 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopy}
+                disabled={!outputText}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1C252F] text-[#1E242B] dark:text-white disabled:opacity-40 cursor-pointer"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-[#499557]" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? "Copied" : "Copy"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

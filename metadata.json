@@ -1,0 +1,6 @@
+{
+  "name": "QuillBot",
+  "description": "AI-powered writing workbench featuring Paraphraser, Grammar Checker, AI Detector, AI Humanizer, Summarizer, Translator, and Citation Generator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
