@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Loader2, ScanSearch, Trash2 } from "lucide-react";
+import { ClipboardPaste, Loader2, ScanSearch, Trash2 } from "lucide-react";
 import { DetectorResult, HistoryItem } from "../types/quill";
 import { countWords } from "../utils/textDiff";
 
@@ -69,6 +69,37 @@ export function DetectorTool({
     return "hover:bg-[#F1F5F9] dark:hover:bg-[#1E2732]";
   };
 
+  const handlePaste = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip) {
+        setText(clip);
+        setErrorMsg("");
+      }
+    } catch {
+      setErrorMsg("Clipboard access denied. Please use Ctrl+V / Cmd+V directly.");
+    }
+  };
+
+  const scoreTone = (pct: number) => {
+    if (pct >= 65) {
+      return {
+        text: "text-[#DC2626] dark:text-[#F87171]",
+        bar: "bg-[#DC2626]",
+      };
+    }
+    if (pct >= 30) {
+      return {
+        text: "text-[#D97706] dark:text-[#FBBF24]",
+        bar: "bg-[#D97706]",
+      };
+    }
+    return {
+      text: "text-[#16A34A] dark:text-[#4ADE80]",
+      bar: "bg-[#499557]",
+    };
+  };
+
   return (
     <div className="bg-white dark:bg-[#131920] border border-[#E5E9EC] dark:border-[#242D37] rounded-xl overflow-hidden shadow-xs">
       <div className="px-4 py-2.5 border-b border-[#E5E9EC] dark:border-[#242D37] flex items-center justify-between bg-[#FAFBFD] dark:bg-[#161D25]">
@@ -87,12 +118,26 @@ export function DetectorTool({
             <textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isLoading) {
+                  e.preventDefault();
+                  handleAnalyze();
+                }
+              }}
               placeholder="Paste an essay, article, or draft (minimum 15 words) to inspect AI vs. human writing patterns..."
               aria-label="Text to analyze for AI writing"
               className="w-full h-full min-h-[290px] resize-none bg-transparent text-[15.5px] leading-[1.7] text-[#1E242B] dark:text-[#EDF2F7] placeholder:text-[#94A3B8] focus:outline-none quill-scroll"
             />
             {!text && (
-              <div className="absolute left-5 bottom-6">
+              <div className="absolute left-5 bottom-6 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePaste}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1A222C] text-[#334155] dark:text-[#E2E8F0] hover:border-[#499557] hover:text-[#499557] cursor-pointer"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5" />
+                  <span>Paste Text</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setText(SAMPLE_AI_TEXT)}
@@ -149,7 +194,7 @@ export function DetectorTool({
         {/* Results Panel (5 cols) */}
         <div className="lg:col-span-5 flex flex-col bg-[#FCFDFD] dark:bg-[#10151B] min-h-[390px] p-5">
           {errorMsg ? (
-            <div className="p-3.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-xs text-[#991B1B]">
+            <div className="p-3.5 rounded-lg border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#2A1215] text-xs text-[#991B1B] dark:text-[#FCA5A5]">
               {errorMsg}
             </div>
           ) : result ? (
@@ -160,13 +205,13 @@ export function DetectorTool({
                     <div className="text-3xl font-bold font-mono tabular-nums text-[#1E242B] dark:text-white">
                       {result.aiProbability}%
                     </div>
-                    <div className="text-xs font-semibold text-[#D97706] dark:text-[#FBBF24] mt-0.5">
+                    <div className={`text-xs font-semibold mt-0.5 ${scoreTone(result.aiProbability).text}`}>
                       {result.verdict}
                     </div>
                   </div>
                   <div className="w-28 h-2.5 rounded-full bg-[#E2E8F0] dark:bg-[#242D37] overflow-hidden">
                     <div
-                      className="h-full bg-[#D97706] transition-all duration-300"
+                      className={`h-full transition-all duration-300 ${scoreTone(result.aiProbability).bar}`}
                       style={{ width: `${result.aiProbability}%` }}
                     />
                   </div>
@@ -177,25 +222,27 @@ export function DetectorTool({
                 </p>
 
                 {/* Highlighted sentences */}
-                <div className="mt-4">
-                  <div className="text-xs font-semibold text-[#1E242B] dark:text-white mb-2">
-                    Sentence Breakdown (click a sentence to inspect):
+                {result.sentences && result.sentences.length > 0 && (
+                  <div className="mt-4">
+                    <div className="text-xs font-semibold text-[#1E242B] dark:text-white mb-2">
+                      Sentence Breakdown (click a sentence to inspect):
+                    </div>
+                    <div className="p-3.5 rounded-lg border border-[#E5E9EC] dark:border-[#242D37] bg-white dark:bg-[#131920] text-sm leading-relaxed space-y-1 max-h-48 overflow-y-auto quill-scroll">
+                      {result.sentences.map((s, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setSelectedSentenceIdx(idx)}
+                          className={`inline text-left rounded px-1 py-0.5 mr-1 cursor-pointer transition-colors ${likelihoodStyle(
+                            s.likelihood
+                          )} ${selectedSentenceIdx === idx ? "ring-1 ring-[#499557]" : ""}`}
+                        >
+                          {s.text}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <div className="p-3.5 rounded-lg border border-[#E5E9EC] dark:border-[#242D37] bg-white dark:bg-[#131920] text-sm leading-relaxed space-y-1 max-h-48 overflow-y-auto quill-scroll">
-                    {result.sentences.map((s, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setSelectedSentenceIdx(idx)}
-                        className={`inline text-left rounded px-1 py-0.5 mr-1 cursor-pointer transition-colors ${likelihoodStyle(
-                          s.likelihood
-                        )} ${selectedSentenceIdx === idx ? "ring-1 ring-[#499557]" : ""}`}
-                      >
-                        {s.text}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                )}
 
                 {selectedSentenceIdx !== null && result.sentences[selectedSentenceIdx] && (
                   <div className="mt-3 p-3 rounded-lg bg-[#F8FAFB] dark:bg-[#161D25] border border-[#E5E9EC] dark:border-[#242D37] text-xs">

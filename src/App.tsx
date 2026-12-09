@@ -77,11 +77,13 @@ export default function App() {
   });
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
-  // Cross-tool handoffs (Detector -> Humanizer, History -> Paraphraser)
+  // Cross-tool handoffs (Detector -> Humanizer, History -> Tool)
   const [humanizerPrefill, setHumanizerPrefill] = useState<string | undefined>(undefined);
   const [restoredPair, setRestoredPair] = useState<{
+    tool?: ToolId;
     input?: string;
     output?: string;
+    nonce?: number;
   }>({});
 
   useEffect(() => {
@@ -144,9 +146,12 @@ export default function App() {
   const handleRestoreHistory = (item: HistoryItem) => {
     setIsAdminView(false);
     setActiveTool(item.tool);
-    if (item.tool === "paraphraser") {
-      setRestoredPair({ input: item.inputText, output: item.outputText });
-    }
+    setRestoredPair({
+      tool: item.tool,
+      input: item.inputText,
+      output: item.outputText,
+      nonce: Date.now(),
+    });
   };
 
   const handleSendToHumanizer = (text: string) => {
@@ -227,12 +232,30 @@ export default function App() {
                     {activeTool === "paraphraser" && (
                       <ParaphraserTool
                         onSaveHistory={handleSaveHistory}
-                        restoredInput={restoredPair.input}
-                        restoredOutput={restoredPair.output}
+                        restoredInput={
+                          restoredPair.tool === "paraphraser" ? restoredPair.input : undefined
+                        }
+                        restoredOutput={
+                          restoredPair.tool === "paraphraser" ? restoredPair.output : undefined
+                        }
+                        restoredNonce={
+                          restoredPair.tool === "paraphraser" ? restoredPair.nonce : undefined
+                        }
                       />
                     )}
                     {activeTool === "grammar" && (
-                      <GrammarTool onSaveHistory={handleSaveHistory} />
+                      <GrammarTool
+                        onSaveHistory={handleSaveHistory}
+                        restoredInput={
+                          restoredPair.tool === "grammar" ? restoredPair.input : undefined
+                        }
+                        restoredOutput={
+                          restoredPair.tool === "grammar" ? restoredPair.output : undefined
+                        }
+                        restoredNonce={
+                          restoredPair.tool === "grammar" ? restoredPair.nonce : undefined
+                        }
+                      />
                     )}
                     {activeTool === "detector" && (
                       <DetectorTool
@@ -244,13 +267,44 @@ export default function App() {
                       <HumanizerTool
                         onSaveHistory={handleSaveHistory}
                         prefillText={humanizerPrefill}
+                        restoredInput={
+                          restoredPair.tool === "humanizer" ? restoredPair.input : undefined
+                        }
+                        restoredOutput={
+                          restoredPair.tool === "humanizer" ? restoredPair.output : undefined
+                        }
+                        restoredNonce={
+                          restoredPair.tool === "humanizer" ? restoredPair.nonce : undefined
+                        }
                       />
                     )}
                     {activeTool === "summarizer" && (
-                      <SummarizerTool onSaveHistory={handleSaveHistory} />
+                      <SummarizerTool
+                        onSaveHistory={handleSaveHistory}
+                        restoredInput={
+                          restoredPair.tool === "summarizer" ? restoredPair.input : undefined
+                        }
+                        restoredOutput={
+                          restoredPair.tool === "summarizer" ? restoredPair.output : undefined
+                        }
+                        restoredNonce={
+                          restoredPair.tool === "summarizer" ? restoredPair.nonce : undefined
+                        }
+                      />
                     )}
                     {activeTool === "translator" && (
-                      <TranslatorTool onSaveHistory={handleSaveHistory} />
+                      <TranslatorTool
+                        onSaveHistory={handleSaveHistory}
+                        restoredInput={
+                          restoredPair.tool === "translator" ? restoredPair.input : undefined
+                        }
+                        restoredOutput={
+                          restoredPair.tool === "translator" ? restoredPair.output : undefined
+                        }
+                        restoredNonce={
+                          restoredPair.tool === "translator" ? restoredPair.nonce : undefined
+                        }
+                      />
                     )}
                     {activeTool === "citation" && <CitationTool />}
                   </>

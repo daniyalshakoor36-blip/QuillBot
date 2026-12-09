@@ -1,16 +1,24 @@
-import { useMemo, useState } from "react";
-import { Check, Copy, FileText, Loader2, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Check, ClipboardPaste, Copy, Download, FileText, Loader2, Trash2 } from "lucide-react";
 import { HistoryItem } from "../types/quill";
-import { countWords } from "../utils/textDiff";
+import { copyToClipboard, countWords, downloadTextFile } from "../utils/textDiff";
 
 interface SummarizerToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
+  restoredInput?: string;
+  restoredOutput?: string;
+  restoredNonce?: number;
 }
 
 const SAMPLE_ARTICLE =
   "Remote and hybrid work models have permanently reshaped urban commercial real estate and employee productivity metrics over the past five years. Companies that invest in asynchronous documentation, clear outcome-based expectations, and intentional quarterly offsites consistently report higher retention and lower burnout compared with firms enforcing rigid five-day commutes. Meanwhile, mid-sized cities with reliable fiber broadband and lower housing costs have experienced sustained talent inflows, prompting municipal leaders to modernize transit and mixed-use zoning laws to accommodate distributed professionals.";
 
-export function SummarizerTool({ onSaveHistory }: SummarizerToolProps) {
+export function SummarizerTool({
+  onSaveHistory,
+  restoredInput,
+  restoredOutput,
+  restoredNonce,
+}: SummarizerToolProps) {
   const [inputText, setInputText] = useState("");
   const [format, setFormat] = useState<"bullets" | "paragraph">("bullets");
   const [length, setLength] = useState<"short" | "medium" | "long">("medium");
@@ -21,6 +29,29 @@ export function SummarizerTool({ onSaveHistory }: SummarizerToolProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (restoredNonce) {
+      if (restoredInput !== undefined) setInputText(restoredInput);
+      if (restoredOutput !== undefined) {
+        const lines = restoredOutput
+          .split("\n")
+          .map((l) => l.replace(/^[•*-]\s*/, "").trim())
+          .filter(Boolean);
+        if (restoredOutput.trim().startsWith("•") && lines.length > 0) {
+          setFormat("bullets");
+          setBullets(lines);
+          setParagraph("");
+        } else {
+          setFormat("paragraph");
+          setParagraph(restoredOutput);
+          setBullets([]);
+        }
+      }
+      setKeyTakeaway("");
+      setErrorMsg("");
+    }
+  }, [restoredInput, restoredOutput, restoredNonce]);
 
   const inputWords = useMemo(() => countWords(inputText), [inputText]);
 
@@ -80,11 +111,24 @@ export function SummarizerTool({ onSaveHistory }: SummarizerToolProps) {
     }
   };
 
+  const handlePaste = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip) {
+        setInputText(clip);
+        setErrorMsg("");
+      }
+    } catch {
+      setErrorMsg("Clipboard access denied. Please use Ctrl+V / Cmd+V directly.");
+    }
+  };
+
   const handleCopy = async () => {
     if (!activeOutputText) return;
-    await navigator.clipboard.writeText(activeOutputText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (await copyToClipboard(activeOutputText)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
   };
 
   return (
@@ -156,12 +200,26 @@ export function SummarizerTool({ onSaveHistory }: SummarizerToolProps) {
             <textarea
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isLoading) {
+                  e.preventDefault();
+                  handleSummarize();
+                }
+              }}
               placeholder="Paste an article, paper, or meeting notes to distill the key points..."
               aria-label="Text to summarize"
               className="w-full h-full min-h-[280px] resize-none bg-transparent text-[15.5px] leading-[1.7] text-[#1E242B] dark:text-[#EDF2F7] placeholder:text-[#94A3B8] focus:outline-none quill-scroll"
             />
             {!inputText && (
-              <div className="absolute left-5 bottom-6">
+              <div className="absolute left-5 bottom-6 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePaste}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1A222C] text-[#334155] dark:text-[#E2E8F0] hover:border-[#499557] hover:text-[#499557] cursor-pointer"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5" />
+                  <span>Paste Text</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setInputText(SAMPLE_ARTICLE)}
@@ -183,6 +241,7 @@ export function SummarizerTool({ onSaveHistory }: SummarizerToolProps) {
                     setParagraph("");
                     setBullets([]);
                     setKeyTakeaway("");
+                    setErrorMsg("");
                   }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B] hover:text-[#DC2626] cursor-pointer"
                 >
@@ -219,7 +278,7 @@ export function SummarizerTool({ onSaveHistory }: SummarizerToolProps) {
         <div className="flex flex-col min-h-[380px] bg-[#FCFDFD] dark:bg-[#10151B]">
           <div className="flex-1 p-5 overflow-y-auto quill-scroll">
             {errorMsg ? (
-              <div className="p-3.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-xs text-[#991B1B]">
+              <div className="p-3.5 rounded-lg border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#2A1215] text-xs text-[#991B1B] dark:text-[#FCA5A5]">
                 {errorMsg}
               </div>
             ) : activeOutputText ? (
@@ -261,15 +320,26 @@ export function SummarizerTool({ onSaveHistory }: SummarizerToolProps) {
               {outputWords} words
               {reductionPct > 0 && ` · ${reductionPct}% shorter`}
             </div>
-            <button
-              type="button"
-              onClick={handleCopy}
-              disabled={!activeOutputText}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1C252F] text-[#1E242B] dark:text-white disabled:opacity-40 cursor-pointer"
-            >
-              {copied ? <Check className="w-3.5 h-3.5 text-[#499557]" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? "Copied" : "Copy"}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => downloadTextFile("quillbot-summary.txt", activeOutputText)}
+                disabled={!activeOutputText}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1C252F] text-[#334155] dark:text-[#E2E8F0] disabled:opacity-40 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCopy}
+                disabled={!activeOutputText}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1C252F] text-[#1E242B] dark:text-white disabled:opacity-40 cursor-pointer"
+              >
+                {copied ? <Check className="w-3.5 h-3.5 text-[#499557]" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copied ? "Copied" : "Copy"}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

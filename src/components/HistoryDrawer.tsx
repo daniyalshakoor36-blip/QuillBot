@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Check, Copy, Search, Trash2, X } from "lucide-react";
 import { HistoryItem, ToolId } from "../types/quill";
+import { copyToClipboard } from "../utils/textDiff";
 
 interface HistoryDrawerProps {
   isOpen: boolean;
@@ -46,9 +47,10 @@ export function HistoryDrawer({
   if (!isOpen) return null;
 
   const handleCopy = async (id: string, text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
+    if (await copyToClipboard(text)) {
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1500);
+    }
   };
 
   return (
@@ -145,7 +147,11 @@ export function HistoryDrawer({
                     {item.meta}
                   </span>
                   <div className="flex items-center gap-2">
-                    {item.tool === "paraphraser" && (
+                    {(item.tool === "paraphraser" ||
+                      item.tool === "grammar" ||
+                      item.tool === "humanizer" ||
+                      item.tool === "summarizer" ||
+                      item.tool === "translator") && (
                       <button
                         type="button"
                         onClick={() => {

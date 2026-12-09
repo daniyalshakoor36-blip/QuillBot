@@ -1,16 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, Copy, Download, Loader2, Sparkles, Trash2 } from "lucide-react";
+import { Check, ClipboardPaste, Copy, Download, Loader2, Sparkles, Trash2 } from "lucide-react";
 import { HistoryItem } from "../types/quill";
-import { countWords, downloadTextFile } from "../utils/textDiff";
+import { copyToClipboard, countWords, downloadTextFile } from "../utils/textDiff";
 
 interface HumanizerToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
   prefillText?: string;
+  restoredInput?: string;
+  restoredOutput?: string;
+  restoredNonce?: number;
 }
 
 const TONES = ["Natural", "Basic", "Conversational", "Academic"];
 
-export function HumanizerTool({ onSaveHistory, prefillText }: HumanizerToolProps) {
+const SAMPLE_ROBOTIC_TEXT =
+  "Furthermore, the utilization of advanced computational methodologies facilitates enhanced operational efficiency across multifaceted organizational frameworks. In conclusion, it is crucial to note that continuous optimization remains an indispensable cornerstone of sustainable growth.";
+
+export function HumanizerTool({
+  onSaveHistory,
+  prefillText,
+  restoredInput,
+  restoredOutput,
+  restoredNonce,
+}: HumanizerToolProps) {
   const [inputText, setInputText] = useState("");
   const [outputText, setOutputText] = useState("");
   const [improvements, setImprovements] = useState<string[]>([]);
@@ -22,6 +34,15 @@ export function HumanizerTool({ onSaveHistory, prefillText }: HumanizerToolProps
   useEffect(() => {
     if (prefillText) setInputText(prefillText);
   }, [prefillText]);
+
+  useEffect(() => {
+    if (restoredNonce) {
+      if (restoredInput !== undefined) setInputText(restoredInput);
+      if (restoredOutput !== undefined) setOutputText(restoredOutput);
+      setImprovements([]);
+      setErrorMsg("");
+    }
+  }, [restoredInput, restoredOutput, restoredNonce]);
 
   const inputWords = useMemo(() => countWords(inputText), [inputText]);
   const outputWords = useMemo(() => countWords(outputText), [outputText]);
@@ -62,11 +83,24 @@ export function HumanizerTool({ onSaveHistory, prefillText }: HumanizerToolProps
     }
   };
 
+  const handlePaste = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip) {
+        setInputText(clip);
+        setErrorMsg("");
+      }
+    } catch {
+      setErrorMsg("Clipboard access denied. Please use Ctrl+V / Cmd+V directly.");
+    }
+  };
+
   const handleCopy = async () => {
     if (!outputText) return;
-    await navigator.clipboard.writeText(outputText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (await copyToClipboard(outputText)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
   };
 
   return (
@@ -98,14 +132,39 @@ export function HumanizerTool({ onSaveHistory, prefillText }: HumanizerToolProps
 
       <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#E5E9EC] dark:divide-[#242D37]">
         <div className="flex flex-col min-h-[380px]">
-          <div className="flex-1 p-5">
+          <div className="relative flex-1 p-5">
             <textarea
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isLoading) {
+                  e.preventDefault();
+                  handleHumanize();
+                }
+              }}
               placeholder="Paste stiff or AI-drafted text to rewrite with natural human cadence..."
               aria-label="Text to humanize"
               className="w-full h-full min-h-[280px] resize-none bg-transparent text-[15.5px] leading-[1.7] text-[#1E242B] dark:text-[#EDF2F7] placeholder:text-[#94A3B8] focus:outline-none quill-scroll"
             />
+            {!inputText && (
+              <div className="absolute left-5 bottom-6 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePaste}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1A222C] text-[#334155] dark:text-[#E2E8F0] hover:border-[#499557] hover:text-[#499557] cursor-pointer"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5" />
+                  <span>Paste Text</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputText(SAMPLE_ROBOTIC_TEXT)}
+                  className="px-3.5 py-2 rounded-lg text-xs font-semibold border border-[#D8DFE5] dark:border-[#2C3744] bg-[#F8FAFB] dark:bg-[#171E27] text-[#4A5568] dark:text-[#CBD5E1] hover:border-[#499557] hover:text-[#499557] cursor-pointer"
+                >
+                  Try Sample Text
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="px-4 py-3 border-t border-[#E5E9EC] dark:border-[#242D37] flex items-center justify-between bg-[#FAFBFD] dark:bg-[#161D25]">
@@ -117,6 +176,7 @@ export function HumanizerTool({ onSaveHistory, prefillText }: HumanizerToolProps
                     setInputText("");
                     setOutputText("");
                     setImprovements([]);
+                    setErrorMsg("");
                   }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B] hover:text-[#DC2626] cursor-pointer"
                 >
@@ -153,7 +213,7 @@ export function HumanizerTool({ onSaveHistory, prefillText }: HumanizerToolProps
         <div className="flex flex-col min-h-[380px] bg-[#FCFDFD] dark:bg-[#10151B]">
           <div className="flex-1 p-5 overflow-y-auto quill-scroll">
             {errorMsg ? (
-              <div className="p-3.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-xs text-[#991B1B]">
+              <div className="p-3.5 rounded-lg border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#2A1215] text-xs text-[#991B1B] dark:text-[#FCA5A5]">
                 {errorMsg}
               </div>
             ) : outputText ? (

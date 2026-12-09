@@ -20,6 +20,7 @@ import {
 } from "../types/quill";
 import {
   computeParaphraseTokens,
+  copyToClipboard,
   countSentences,
   countWords,
   downloadTextFile,
@@ -30,6 +31,7 @@ interface ParaphraserToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
   restoredInput?: string;
   restoredOutput?: string;
+  restoredNonce?: number;
 }
 
 const MODES: ParaphraseMode[] = [
@@ -84,6 +86,7 @@ export function ParaphraserTool({
   onSaveHistory,
   restoredInput,
   restoredOutput,
+  restoredNonce,
 }: ParaphraserToolProps) {
   const [inputText, setInputText] = useState("");
   const [outputText, setOutputText] = useState("");
@@ -102,11 +105,22 @@ export function ParaphraserTool({
   const [activePopover, setActivePopover] = useState<ActivePopover | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (restoredInput !== undefined) setInputText(restoredInput);
     if (restoredOutput !== undefined) setOutputText(restoredOutput);
-  }, [restoredInput, restoredOutput]);
+    if (restoredNonce) {
+      setErrorMsg("");
+      setActivePopover(null);
+    }
+  }, [restoredInput, restoredOutput, restoredNonce]);
+
+  useEffect(() => {
+    if (activePopover && popoverRef.current) {
+      popoverRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [activePopover?.tokenIndex]);
 
   const tokens = useMemo(() => {
     if (!outputText) return [];
@@ -202,9 +216,10 @@ export function ParaphraserTool({
 
   const handleCopy = async () => {
     if (!outputText) return;
-    await navigator.clipboard.writeText(outputText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (await copyToClipboard(outputText)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
   };
 
   const handleAddFreezeWord = (wordToAdd: string) => {
@@ -485,6 +500,12 @@ export function ParaphraserTool({
             <textarea
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isLoading) {
+                  e.preventDefault();
+                  handleParaphrase();
+                }
+              }}
               placeholder="Enter or paste your text here to rewrite, refine, or simplify..."
               aria-label="Original text input"
               className="w-full h-full min-h-[280px] resize-none bg-transparent text-[15.5px] leading-[1.7] text-[#1E242B] dark:text-[#EDF2F7] placeholder:text-[#94A3B8] focus:outline-none quill-scroll"
@@ -540,6 +561,8 @@ export function ParaphraserTool({
                   onClick={() => {
                     setInputText("");
                     setOutputText("");
+                    setReadabilityNote("");
+                    setWordSynonymsMap({});
                     setActivePopover(null);
                     setErrorMsg("");
                   }}
@@ -633,7 +656,10 @@ export function ParaphraserTool({
 
             {/* Interactive Word Synonym & Sentence Rephrase Popover */}
             {activePopover && (
-              <div className="mt-4 p-4 rounded-xl bg-white dark:bg-[#182029] border border-[#D8DFE5] dark:border-[#2C3744] shadow-lg">
+              <div
+                ref={popoverRef}
+                className="mt-4 p-4 rounded-xl bg-white dark:bg-[#182029] border border-[#D8DFE5] dark:border-[#2C3744] shadow-lg"
+              >
                 <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-[#E5E9EC] dark:border-[#242D37]">
                   <div className="text-xs">
                     <span className="text-[#64748B] dark:text-[#94A3B8]">Synonyms for </span>

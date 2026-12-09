@@ -1,5 +1,6 @@
 import "dotenv/config";
 import crypto from "crypto";
+import fs from "fs";
 import express, { NextFunction, Request, Response } from "express";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -67,7 +68,10 @@ const VALID_TOOLS: ToolKey[] = [
   "citation",
 ];
 
-// Server-side admin runtime state
+// Server-side admin runtime state (persisted locally to .data/runtime-state.json)
+const DATA_DIR = path.resolve(__dirname, ".data");
+const STATE_FILE = path.join(DATA_DIR, "runtime-state.json");
+
 let claimedAdminCred: { salt: string; hashHex: string } | null = null;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
@@ -77,6 +81,66 @@ const adminSettings: AdminSettings = {
   routingMode: "auto",
   announcement: "",
 };
+
+function loadRuntimeState() {
+  try {
+    if (!fs.existsSync(STATE_FILE)) return;
+    const raw = fs.readFileSync(STATE_FILE, "utf8");
+    const parsed = JSON.parse(raw) as {
+      claimedAdminCred?: { salt: string; hashHex: string } | null;
+      adminSettings?: Partial<AdminSettings>;
+    };
+    if (
+      parsed.claimedAdminCred &&
+      typeof parsed.claimedAdminCred.salt === "string" &&
+      typeof parsed.claimedAdminCred.hashHex === "string"
+    ) {
+      claimedAdminCred = parsed.claimedAdminCred;
+    }
+    if (parsed.adminSettings) {
+      if (Array.isArray(parsed.adminSettings.disabledTools)) {
+        adminSettings.disabledTools = parsed.adminSettings.disabledTools.filter((t): t is ToolKey =>
+          VALID_TOOLS.includes(t as ToolKey)
+        );
+      }
+      if (
+        typeof parsed.adminSettings.maxWords === "number" &&
+        Number.isFinite(parsed.adminSettings.maxWords)
+      ) {
+        adminSettings.maxWords = Math.max(
+          50,
+          Math.min(10000, Math.round(parsed.adminSettings.maxWords))
+        );
+      }
+      if (
+        parsed.adminSettings.routingMode === "auto" ||
+        parsed.adminSettings.routingMode === "fast"
+      ) {
+        adminSettings.routingMode = parsed.adminSettings.routingMode;
+      }
+      if (typeof parsed.adminSettings.announcement === "string") {
+        adminSettings.announcement = parsed.adminSettings.announcement.slice(0, 240);
+      }
+    }
+  } catch (err) {
+    console.warn("[runtime-state] Could not load persisted state:", err);
+  }
+}
+
+function saveRuntimeState() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(
+      STATE_FILE,
+      JSON.stringify({ claimedAdminCred, adminSettings }, null, 2),
+      "utf8"
+    );
+  } catch (err) {
+    console.warn("[runtime-state] Could not save persisted state:", err);
+  }
+}
+
+loadRuntimeState();
 
 const toolMetrics: Record<ToolKey, ToolStats> = {
   paraphraser: { requests: 0, errors: 0, wordsProcessed: 0, totalLatencyMs: 0 },
@@ -248,16 +312,34 @@ function extractReadableError(raw: string): string {
   return raw;
 }
 
+function isQuotaError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  const status =
+    typeof err === "object" && err !== null && "status" in err
+      ? Number((err as { status?: unknown }).status)
+      : 0;
+  return (
+    status === 429 ||
+    msg.includes("429") ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("exceeded your current quota") ||
+    msg.includes("rate limit") ||
+    msg.includes("too many requests")
+  );
+}
+
 function isTransientError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return (
+    isQuotaError(err) ||
     msg.includes("503") ||
     msg.includes("UNAVAILABLE") ||
     msg.includes("high demand") ||
     msg.includes("500") ||
     msg.includes("INTERNAL") ||
     msg.includes("ECONNRESET") ||
-    msg.includes("ETIMEDOUT")
+    msg.includes("ETIMEDOUT") ||
+    msg.toLowerCase().includes("fetch failed")
   );
 }
 
@@ -340,17 +422,26 @@ function handleApiError(res: Response, error: unknown, context: string) {
     error instanceof Error ? error.message : "An unexpected AI service error occurred.";
   const message = extractReadableError(rawMessage);
 
-  if (message.includes("API_KEY_INVALID") || message.includes("PERMISSION_DENIED")) {
+  if (
+    rawMessage.includes("API_KEY_INVALID") ||
+    rawMessage.includes("PERMISSION_DENIED") ||
+    message.includes("API_KEY_INVALID") ||
+    message.includes("PERMISSION_DENIED")
+  ) {
     return res.status(403).json({
       error: "Invalid or missing Gemini API key. Please verify GEMINI_API_KEY in Settings > Secrets.",
     });
   }
-  if (message.includes("RESOURCE_EXHAUSTED") || message.includes("429")) {
+  if (isQuotaError(error)) {
     return res.status(429).json({
-      error: "Rate limit reached. Please wait a few seconds and try again.",
+      error: "AI rate limit reached. Please wait a few seconds and try again.",
     });
   }
-  if (message.includes("503") || message.includes("UNAVAILABLE") || message.includes("high demand")) {
+  if (
+    rawMessage.includes("503") ||
+    rawMessage.includes("UNAVAILABLE") ||
+    message.includes("high demand")
+  ) {
     return res.status(503).json({
       error: "The AI service is temporarily busy due to high demand. Please click retry in a moment.",
     });
@@ -416,6 +507,7 @@ async function startServer() {
     const salt = crypto.randomBytes(16).toString("hex");
     const hashHex = crypto.scryptSync(passcode.trim(), salt, 64).toString("hex");
     claimedAdminCred = { salt, hashHex };
+    saveRuntimeState();
     const { token, expiresAt } = issueAdminToken();
     return res.json({ token, expiresAt, source: "claimed" });
   });
@@ -495,6 +587,7 @@ async function startServer() {
       adminSettings.announcement = announcement.trim().slice(0, 240);
     }
 
+    saveRuntimeState();
     return res.json({ settings: adminSettings });
   });
 
@@ -632,6 +725,7 @@ Return JSON with:
       if (typeof word !== "string" || !word.trim()) {
         return res.status(400).json({ error: "Word is required." });
       }
+      if (!enforceToolGuard("paraphraser", sentence, res)) return;
 
       const ai = getAiClient();
       const { response } = await generateWithRetry(ai, {
@@ -668,6 +762,7 @@ Return JSON with:
       if (typeof sentence !== "string" || !sentence.trim()) {
         return res.status(400).json({ error: "Sentence is required." });
       }
+      if (!enforceToolGuard("paraphraser", sentence, res)) return;
 
       const ai = getAiClient();
       const { response } = await generateWithRetry(ai, {
@@ -878,6 +973,18 @@ Return JSON with:
         keyTakeaway: "",
       });
 
+      if (!parsed.paragraph && (!Array.isArray(parsed.bullets) || parsed.bullets.length === 0)) {
+        recordToolActivity({
+          tool: "summarizer",
+          detail: `${format} · ${length}`,
+          words: countInputWords(text),
+          model: modelUsed,
+          latencyMs,
+          status: "error",
+        });
+        return res.status(502).json({ error: "Failed to generate summary output." });
+      }
+
       recordToolActivity({
         tool: "summarizer",
         detail: `${format} · ${length}`,
@@ -1023,6 +1130,18 @@ Return JSON with:
         improvements: [] as string[],
       });
 
+      if (!parsed.humanizedText) {
+        recordToolActivity({
+          tool: "humanizer",
+          detail: `${tone} voice`,
+          words: countInputWords(text),
+          model: modelUsed,
+          latencyMs,
+          status: "error",
+        });
+        return res.status(502).json({ error: "Failed to generate humanized output." });
+      }
+
       recordToolActivity({
         tool: "humanizer",
         detail: `${tone} voice`,
@@ -1065,7 +1184,7 @@ Return JSON with:
         config: {
           thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
-            "Translate the provided text accurately into the target language while preserving formatting, paragraph structure, idioms, and requested tone. Identify the source language cleanly.",
+            "Translate the provided text accurately into the target language while preserving formatting, paragraph structure, idioms, and requested tone. Identify the source language using a clean base name (e.g., English, Urdu, Hindi, Arabic, Spanish, French, German, Portuguese, Italian, Turkish, Chinese (Simplified), Japanese, Korean, Russian, Dutch, Indonesian).",
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -1082,6 +1201,18 @@ Return JSON with:
         translatedText: "",
         detectedSourceLang: sourceLang,
       });
+
+      if (!parsed.translatedText) {
+        recordToolActivity({
+          tool: "translator",
+          detail: `→ ${targetLang}`,
+          words: countInputWords(text),
+          model: modelUsed,
+          latencyMs,
+          status: "error",
+        });
+        return res.status(502).json({ error: "Failed to generate translation output." });
+      }
 
       recordToolActivity({
         tool: "translator",
@@ -1111,11 +1242,19 @@ Return JSON with:
     const started = Date.now();
     const { query, style = "APA 7th", sourceType = "Website", fields } = req.body ?? {};
     try {
-      if (!enforceToolGuard("citation", undefined, res)) return;
+      const hasQuery = typeof query === "string" && query.trim().length > 0;
+      const hasTitle =
+        fields && typeof fields.title === "string" && fields.title.trim().length > 0;
+      if (!hasQuery && !hasTitle) {
+        return res
+          .status(400)
+          .json({ error: "Please enter a URL, DOI, or source title to generate a citation." });
+      }
+      if (!enforceToolGuard("citation", hasQuery ? query : undefined, res)) return;
 
       const ai = getAiClient();
-      const prompt = query
-        ? `Extract/infer accurate bibliographic metadata from this source reference, URL, DOI, or title: "${query}" (Source Type: ${sourceType}), and format it strictly in ${style} style.`
+      const prompt = hasQuery
+        ? `Extract/infer accurate bibliographic metadata from this source reference, URL, DOI, or title: "${query.trim()}" (Source Type: ${sourceType}), and format it strictly in ${style} style.`
         : `Format this ${sourceType} source strictly in ${style} citation style using these details: ${JSON.stringify(fields ?? {})}`;
 
       const { response, modelUsed, latencyMs } = await generateWithRetry(ai, {
@@ -1161,6 +1300,18 @@ Return JSON with:
           url: "",
         },
       });
+
+      if (!parsed.fullCitation) {
+        recordToolActivity({
+          tool: "citation",
+          detail: `${style} · ${sourceType}`,
+          words: 0,
+          model: modelUsed,
+          latencyMs,
+          status: "error",
+        });
+        return res.status(502).json({ error: "Failed to format citation." });
+      }
 
       recordToolActivity({
         tool: "citation",

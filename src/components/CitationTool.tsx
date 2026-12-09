@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { BookMarked, Check, Copy, Download, Loader2, Plus, Trash2, Wand2 } from "lucide-react";
 import { CitationStyle, SavedCitation, SourceType } from "../types/quill";
-import { downloadTextFile } from "../utils/textDiff";
+import { copyToClipboard, downloadTextFile } from "../utils/textDiff";
 
 const STYLES: CitationStyle[] = ["APA 7th", "MLA 9th", "Chicago 17th", "Harvard", "IEEE"];
 const SOURCE_TYPES: SourceType[] = ["Website", "Journal Article", "Book", "Video"];
@@ -10,6 +10,7 @@ const CITATIONS_STORAGE_KEY = "quillbot_saved_citations_v1";
 
 export function CitationTool() {
   const [style, setStyle] = useState<CitationStyle>("APA 7th");
+  const [generatedStyle, setGeneratedStyle] = useState<CitationStyle>("APA 7th");
   const [sourceType, setSourceType] = useState<SourceType>("Website");
   const [quickQuery, setQuickQuery] = useState("");
   const [fields, setFields] = useState({
@@ -42,7 +43,8 @@ export function CitationTool() {
     }
   }, [savedList]);
 
-  const handleGenerate = async (useQuery: boolean) => {
+  const handleGenerate = async (useQuery: boolean, overrideStyle?: CitationStyle) => {
+    const targetStyle = overrideStyle ?? style;
     if (useQuery && !quickQuery.trim()) {
       setErrorMsg("Enter a URL, DOI, book title, or article title.");
       return;
@@ -60,7 +62,7 @@ export function CitationTool() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: useQuery ? quickQuery.trim() : undefined,
-          style,
+          style: targetStyle,
           sourceType,
           fields: useQuery ? undefined : fields,
         }),
@@ -70,14 +72,25 @@ export function CitationTool() {
 
       setFullCitation(data.fullCitation || "");
       setInTextCitation(data.inTextCitation || "");
+      setGeneratedStyle(targetStyle);
       if (data.extractedFields) {
-        setFields({
-          title: data.extractedFields.title || fields.title,
-          authors: data.extractedFields.authors || fields.authors,
-          year: data.extractedFields.year || fields.year,
-          publisher: data.extractedFields.publisher || fields.publisher,
-          url: data.extractedFields.url || fields.url,
-        });
+        if (useQuery) {
+          setFields({
+            title: data.extractedFields.title || "",
+            authors: data.extractedFields.authors || "",
+            year: data.extractedFields.year || "",
+            publisher: data.extractedFields.publisher || "",
+            url: data.extractedFields.url || "",
+          });
+        } else {
+          setFields({
+            title: data.extractedFields.title || fields.title,
+            authors: data.extractedFields.authors || fields.authors,
+            year: data.extractedFields.year || fields.year,
+            publisher: data.extractedFields.publisher || fields.publisher,
+            url: data.extractedFields.url || fields.url,
+          });
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Citation error.");
@@ -90,7 +103,7 @@ export function CitationTool() {
     if (!fullCitation) return;
     const entry: SavedCitation = {
       id: `cit-${Date.now()}`,
-      style,
+      style: generatedStyle,
       sourceType,
       fullCitation,
       inTextCitation,
@@ -100,9 +113,10 @@ export function CitationTool() {
   };
 
   const handleCopyText = async (key: string, value: string) => {
-    await navigator.clipboard.writeText(value);
-    setCopiedId(key);
-    setTimeout(() => setCopiedId(null), 1600);
+    if (await copyToClipboard(value)) {
+      setCopiedId(key);
+      setTimeout(() => setCopiedId(null), 1600);
+    }
   };
 
   return (
@@ -117,7 +131,12 @@ export function CitationTool() {
             <button
               key={s}
               type="button"
-              onClick={() => setStyle(s)}
+              onClick={() => {
+                setStyle(s);
+                if (fullCitation && fields.title.trim()) {
+                  handleGenerate(false, s);
+                }
+              }}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${
                 style === s
                   ? "bg-[#ECFDF3] dark:bg-[#192F22] text-[#499557] dark:text-[#6EE787]"
@@ -157,7 +176,13 @@ export function CitationTool() {
             >
               Smart Auto-Cite (URL, DOI, Book, or Article Title)
             </label>
-            <div className="flex gap-2">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleGenerate(true);
+              }}
+              className="flex gap-2"
+            >
               <input
                 id="citation-quick-input"
                 type="text"
@@ -167,8 +192,7 @@ export function CitationTool() {
                 className="flex-1 text-sm px-3 py-2 rounded-lg bg-[#F8FAFB] dark:bg-[#1A222C] border border-[#D8DFE5] dark:border-[#2C3744] text-[#1E242B] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#499557]"
               />
               <button
-                type="button"
-                onClick={() => handleGenerate(true)}
+                type="submit"
                 disabled={isLoading}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#499557] hover:bg-[#3B8249] disabled:opacity-60 text-white whitespace-nowrap cursor-pointer"
               >
@@ -179,7 +203,7 @@ export function CitationTool() {
                 )}
                 <span>Auto-Cite</span>
               </button>
-            </div>
+            </form>
           </div>
 
           <div className="pt-4 border-t border-[#E5E9EC] dark:border-[#242D37] space-y-3">
@@ -228,20 +252,38 @@ export function CitationTool() {
             </div>
 
             {errorMsg && (
-              <div className="p-3 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-xs text-[#991B1B]">
+              <div className="p-3 rounded-lg border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#2A1215] text-xs text-[#991B1B] dark:text-[#FCA5A5]">
                 {errorMsg}
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => handleGenerate(false)}
-              disabled={isLoading}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold border border-[#499557] text-[#499557] dark:text-[#6EE787] hover:bg-[#ECFDF3] dark:hover:bg-[#192F22] cursor-pointer"
-            >
-              <BookMarked className="w-3.5 h-3.5" />
-              <span>Format {style} Citation</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleGenerate(false)}
+                disabled={isLoading}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold border border-[#499557] text-[#499557] dark:text-[#6EE787] hover:bg-[#ECFDF3] dark:hover:bg-[#192F22] cursor-pointer"
+              >
+                <BookMarked className="w-3.5 h-3.5" />
+                <span>Format {style} Citation</span>
+              </button>
+              {(quickQuery || fields.title || fullCitation) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickQuery("");
+                    setFields({ title: "", authors: "", year: "", publisher: "", url: "" });
+                    setFullCitation("");
+                    setInTextCitation("");
+                    setErrorMsg("");
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-medium text-[#64748B] hover:text-[#DC2626] cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -249,7 +291,7 @@ export function CitationTool() {
         <div className="lg:col-span-6 p-5 bg-[#FCFDFD] dark:bg-[#10151B] flex flex-col justify-between gap-5">
           <div>
             <div className="text-xs font-semibold text-[#1E242B] dark:text-white mb-2">
-              Formatted Citation ({style})
+              Formatted Citation ({fullCitation ? generatedStyle : style})
             </div>
 
             {fullCitation ? (

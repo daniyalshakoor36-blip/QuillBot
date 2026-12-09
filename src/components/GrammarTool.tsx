@@ -1,19 +1,24 @@
-import { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCheck,
+  ClipboardPaste,
   Copy,
   Download,
   Edit3,
   Loader2,
   Sparkles,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { GrammarIssue, HistoryItem } from "../types/quill";
-import { countWords, downloadTextFile } from "../utils/textDiff";
+import { copyToClipboard, countWords, downloadTextFile } from "../utils/textDiff";
 
 interface GrammarToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
+  restoredInput?: string;
+  restoredOutput?: string;
+  restoredNonce?: number;
 }
 
 const DIALECTS = ["English (US)", "English (UK)", "English (CA)", "English (AU)"];
@@ -21,7 +26,12 @@ const DIALECTS = ["English (US)", "English (UK)", "English (CA)", "English (AU)"
 const SAMPLE_DRAFT =
   "Their are several reasons why clear writing matter in professional communication. First, readers quickly loses focus when sentences contains grammatical errors or unnecessary filler words. Furthermore, consistent punctuation help ensure that your core message are understood accurately.";
 
-export function GrammarTool({ onSaveHistory }: GrammarToolProps) {
+export function GrammarTool({
+  onSaveHistory,
+  restoredInput,
+  restoredOutput,
+  restoredNonce,
+}: GrammarToolProps) {
   const [text, setText] = useState("");
   const [dialect, setDialect] = useState("English (US)");
   const [issues, setIssues] = useState<GrammarIssue[]>([]);
@@ -34,6 +44,18 @@ export function GrammarTool({ onSaveHistory }: GrammarToolProps) {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [copied, setCopied] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (restoredNonce && restoredInput !== undefined) {
+      setText(restoredInput);
+      setCorrectedText(restoredOutput || "");
+      setIssues([]);
+      setHasChecked(false);
+      setIsEditing(true);
+      setErrorMsg("");
+    }
+  }, [restoredInput, restoredOutput, restoredNonce]);
 
   const wordCount = useMemo(() => countWords(text), [text]);
 
@@ -101,18 +123,65 @@ export function GrammarTool({ onSaveHistory }: GrammarToolProps) {
   };
 
   const handleFixAll = () => {
-    if (correctedText) {
+    if (issues.length > 0) {
+      // Apply only remaining issues from right to left so indices stay valid and dismissed issues stay ignored
+      const sorted = [...issues].sort((a, b) => b.startIndex - a.startIndex);
+      let nextText = text;
+      for (const issue of sorted) {
+        nextText =
+          nextText.slice(0, issue.startIndex) +
+          issue.suggestion +
+          nextText.slice(issue.endIndex);
+      }
+      setText(nextText);
+      setIssues([]);
+      setSelectedIssueId(null);
+      setIsEditing(true);
+    } else if (correctedText) {
       setText(correctedText);
       setIssues([]);
       setIsEditing(true);
     }
   };
 
+  const handlePaste = async () => {
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (clip) {
+        setText(clip);
+        setHasChecked(false);
+        setIssues([]);
+        setIsEditing(true);
+        setErrorMsg("");
+      }
+    } catch {
+      setErrorMsg("Clipboard access denied. Please use Ctrl+V / Cmd+V directly.");
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setText(reader.result);
+        setHasChecked(false);
+        setIssues([]);
+        setIsEditing(true);
+        setErrorMsg("");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
   const handleCopy = async () => {
     if (!text) return;
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    if (await copyToClipboard(text)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    }
   };
 
   const categoryColor = (cat: GrammarIssue["category"]) => {
@@ -219,6 +288,12 @@ export function GrammarTool({ onSaveHistory }: GrammarToolProps) {
                   setText(e.target.value);
                   if (hasChecked) setHasChecked(false);
                 }}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !isLoading) {
+                    e.preventDefault();
+                    handleCheck();
+                  }
+                }}
                 placeholder="Write or paste your draft here to check grammar, spelling, punctuation, and clarity..."
                 aria-label="Grammar checker editor"
                 className="w-full h-full min-h-[300px] resize-none bg-transparent text-[15.5px] leading-[1.7] text-[#1E242B] dark:text-[#EDF2F7] placeholder:text-[#94A3B8] focus:outline-none quill-scroll"
@@ -230,7 +305,15 @@ export function GrammarTool({ onSaveHistory }: GrammarToolProps) {
             )}
 
             {!text && (
-              <div className="absolute left-5 bottom-6">
+              <div className="absolute left-5 bottom-6 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handlePaste}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold border border-[#D8DFE5] dark:border-[#2C3744] bg-white dark:bg-[#1A222C] text-[#334155] dark:text-[#E2E8F0] hover:border-[#499557] hover:text-[#499557] cursor-pointer"
+                >
+                  <ClipboardPaste className="w-3.5 h-3.5" />
+                  <span>Paste Text</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setText(SAMPLE_DRAFT)}
@@ -244,12 +327,33 @@ export function GrammarTool({ onSaveHistory }: GrammarToolProps) {
 
           <div className="px-4 py-3 border-t border-[#E5E9EC] dark:border-[#242D37] flex items-center justify-between gap-3 bg-[#FAFBFD] dark:bg-[#161D25]">
             <div className="flex items-center gap-3">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".txt,.md"
+                onChange={handleFileUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title="Upload .txt document"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4A5568] dark:text-[#A0AEC0] hover:text-[#1E242B] dark:hover:text-white cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Upload</span>
+              </button>
               {text && (
                 <button
                   type="button"
                   onClick={() => {
                     setText("");
                     setIssues([]);
+                    setCorrectedText("");
+                    setToneSummary("");
+                    setReadabilityLevel("");
+                    setSelectedIssueId(null);
+                    setErrorMsg("");
                     setHasChecked(false);
                     setIsEditing(true);
                   }}
@@ -326,7 +430,7 @@ export function GrammarTool({ onSaveHistory }: GrammarToolProps) {
 
           <div className="flex-1 p-4 space-y-3 overflow-y-auto max-h-[420px] quill-scroll">
             {errorMsg && (
-              <div className="p-3 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] text-xs text-[#991B1B]">
+              <div className="p-3 rounded-lg border border-[#FCA5A5] dark:border-[#7F1D1D] bg-[#FEF2F2] dark:bg-[#2A1215] text-xs text-[#991B1B] dark:text-[#FCA5A5]">
                 {errorMsg}
               </div>
             )}
