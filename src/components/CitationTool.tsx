@@ -8,12 +8,7 @@ const SOURCE_TYPES: SourceType[] = ["Website", "Journal Article", "Book", "Video
 
 const CITATIONS_STORAGE_KEY = "quillbot_saved_citations_v1";
 
-interface CitationToolProps {
-  userToken: string | null;
-  onRequireAuth: () => void;
-}
-
-export function CitationTool({ userToken, onRequireAuth }: CitationToolProps) {
+export function CitationTool() {
   const [style, setStyle] = useState<CitationStyle>("APA 7th");
   const [sourceType, setSourceType] = useState<SourceType>("Website");
   const [quickQuery, setQuickQuery] = useState("");
@@ -48,10 +43,6 @@ export function CitationTool({ userToken, onRequireAuth }: CitationToolProps) {
   }, [savedList]);
 
   const handleGenerate = async (useQuery: boolean) => {
-    if (!userToken) {
-      onRequireAuth();
-      return;
-    }
     if (useQuery && !quickQuery.trim()) {
       setErrorMsg("Enter a URL, DOI, book title, or article title.");
       return;
@@ -66,10 +57,7 @@ export function CitationTool({ userToken, onRequireAuth }: CitationToolProps) {
     try {
       const res = await fetch("/api/citation", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${userToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: useQuery ? quickQuery.trim() : undefined,
           style,
@@ -77,10 +65,6 @@ export function CitationTool({ userToken, onRequireAuth }: CitationToolProps) {
           fields: useQuery ? undefined : fields,
         }),
       });
-      if (res.status === 401) {
-        onRequireAuth();
-        return;
-      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Citation formatting failed.");
 

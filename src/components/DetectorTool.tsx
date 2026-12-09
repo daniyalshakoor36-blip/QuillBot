@@ -6,8 +6,6 @@ import { countWords } from "../utils/textDiff";
 interface DetectorToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
   onSendToHumanizer: (text: string) => void;
-  userToken: string | null;
-  onRequireAuth: () => void;
 }
 
 const SAMPLE_AI_TEXT =
@@ -16,8 +14,6 @@ const SAMPLE_AI_TEXT =
 export function DetectorTool({
   onSaveHistory,
   onSendToHumanizer,
-  userToken,
-  onRequireAuth,
 }: DetectorToolProps) {
   const [text, setText] = useState("");
   const [result, setResult] = useState<DetectorResult | null>(null);
@@ -28,10 +24,6 @@ export function DetectorTool({
   const words = useMemo(() => countWords(text), [text]);
 
   const handleAnalyze = async () => {
-    if (!userToken) {
-      onRequireAuth();
-      return;
-    }
     if (words < 15) {
       setErrorMsg("Enter at least 15 words for an accurate stylistic AI detection scan.");
       return;
@@ -42,16 +34,9 @@ export function DetectorTool({
     try {
       const res = await fetch("/api/ai-detector", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${userToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
       });
-      if (res.status === 401) {
-        onRequireAuth();
-        return;
-      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Analysis failed.");
 

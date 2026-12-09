@@ -67,22 +67,9 @@ const VALID_TOOLS: ToolKey[] = [
   "citation",
 ];
 
-// Server-side admin & user runtime state
+// Server-side admin runtime state
 let claimedAdminCred: { salt: string; hashHex: string } | null = null;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
-
-interface UserRecord {
-  id: string;
-  name: string;
-  email: string;
-  picture: string;
-  provider: "email" | "google";
-  salt?: string;
-  hashHex?: string;
-  createdAt: number;
-}
-
-const usersByEmail = new Map<string, UserRecord>();
 
 const adminSettings: AdminSettings = {
   disabledTools: [],
@@ -196,90 +183,6 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   const token = auth.slice(7).trim();
   if (!verifyAdminToken(token)) {
     return res.status(401).json({ error: "Invalid or expired admin session." });
-  }
-  return next();
-}
-
-function issueUserToken(user: UserRecord): { token: string; expiresAt: number } {
-  const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-  const payload = Buffer.from(
-    JSON.stringify({
-      role: "user",
-      uid: user.id,
-      email: user.email,
-      exp: expiresAt,
-      nonce: crypto.randomBytes(8).toString("hex"),
-    })
-  ).toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", SESSION_SIGNING_SECRET)
-    .update(payload)
-    .digest("base64url");
-  return { token: `${payload}.${sig}`, expiresAt };
-}
-
-function verifyUserToken(token: string): { uid: string; email: string } | null {
-  const parts = token.split(".");
-  if (parts.length !== 2) return null;
-  const [payload, sig] = parts;
-  const expectedSig = crypto
-    .createHmac("sha256", SESSION_SIGNING_SECRET)
-    .update(payload)
-    .digest("base64url");
-
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-  try {
-    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
-      role?: string;
-      uid?: string;
-      email?: string;
-      exp?: number;
-    };
-    if (
-      decoded.role === "user" &&
-      decoded.uid &&
-      decoded.email &&
-      typeof decoded.exp === "number" &&
-      decoded.exp > Date.now()
-    ) {
-      return { uid: decoded.uid, email: decoded.email };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-function sanitizeUser(user: UserRecord) {
-  return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    picture: user.picture,
-    provider: user.provider,
-    createdAt: user.createdAt,
-  };
-}
-
-function requireUser(req: Request, res: Response, next: NextFunction) {
-  const auth = req.headers.authorization;
-  if (!auth || !auth.startsWith("Bearer ")) {
-    return res.status(401).json({
-      error: "Please sign up, register, or sign in to continue.",
-      requiresAuth: true,
-    });
-  }
-  const token = auth.slice(7).trim();
-  const decoded = verifyUserToken(token);
-  if (!decoded || !usersByEmail.has(decoded.email)) {
-    return res.status(401).json({
-      error: "Session expired or invalid. Please sign in again.",
-      requiresAuth: true,
-    });
   }
   return next();
 }
@@ -491,258 +394,6 @@ async function startServer() {
     });
   });
 
-  function isValidGoogleClientId(value: string): boolean {
-    return /^\d+-[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(value);
-  }
-
-  function getGoogleClientConfig(): {
-    googleClientId: string;
-    configError: "missing" | "invalid_format" | null;
-  } {
-    const raw = (
-      process.env.VITE_GOOGLE_CLIENT_ID ||
-      process.env.GOOGLE_CLIENT_ID ||
-      process.env.GOOGLE_OAUTH_CLIENT_ID ||
-      ""
-    )
-      .trim()
-      .replace(/^["']|["']$/g, "");
-
-    if (!raw) {
-      return { googleClientId: "", configError: "missing" };
-    }
-    if (!isValidGoogleClientId(raw)) {
-      return { googleClientId: "", configError: "invalid_format" };
-    }
-    return { googleClientId: raw, configError: null };
-  }
-
-  // Public auth config (exposes only validated public Google OAuth Client ID)
-  app.get("/api/auth/config", (_req: Request, res: Response) => {
-    const { googleClientId, configError } = getGoogleClientConfig();
-    return res.json({
-      googleClientId,
-      configError,
-    });
-  });
-
-  // User Sign Up (Email + Password)
-  app.post("/api/auth/register", (req: Request, res: Response) => {
-    const clientIp = req.ip || "local";
-    if (!checkRateLimit(`reg:${clientIp}`)) {
-      return res.status(429).json({
-        error: "Too many sign-up attempts. Please wait a minute and try again.",
-      });
-    }
-
-    const { name, email, password } = req.body ?? {};
-    const cleanName = typeof name === "string" ? name.trim() : "";
-    const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-    const cleanPassword = typeof password === "string" ? password : "";
-
-    if (cleanName.length < 2 || cleanName.length > 80) {
-      return res.status(400).json({ error: "Please enter your full name (2–80 characters)." });
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      return res.status(400).json({ error: "Please enter a valid email address." });
-    }
-    if (cleanPassword.length < 6 || cleanPassword.length > 128) {
-      return res.status(400).json({ error: "Password must be at least 6 characters." });
-    }
-
-    if (usersByEmail.has(cleanEmail)) {
-      return res.status(409).json({ error: "An account with this email already exists." });
-    }
-
-    const salt = crypto.randomBytes(16).toString("hex");
-    const hashHex = crypto.scryptSync(cleanPassword, salt, 64).toString("hex");
-    const user: UserRecord = {
-      id: `usr-${crypto.randomBytes(6).toString("hex")}`,
-      name: cleanName,
-      email: cleanEmail,
-      picture: "",
-      provider: "email",
-      salt,
-      hashHex,
-      createdAt: Date.now(),
-    };
-    usersByEmail.set(cleanEmail, user);
-
-    const { token, expiresAt } = issueUserToken(user);
-    return res.status(201).json({ token, expiresAt, user: sanitizeUser(user) });
-  });
-
-  // User Sign In (Email + Password)
-  app.post("/api/auth/login", (req: Request, res: Response) => {
-    const clientIp = req.ip || "local";
-    if (!checkRateLimit(`auth:${clientIp}`)) {
-      return res.status(429).json({
-        error: "Too many sign-in attempts. Please wait a minute and try again.",
-      });
-    }
-
-    const { email, password } = req.body ?? {};
-    const cleanEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
-    const cleanPassword = typeof password === "string" ? password : "";
-
-    const user = usersByEmail.get(cleanEmail);
-    if (!user || !user.salt || !user.hashHex) {
-      return res.status(401).json({
-        error:
-          user && user.provider === "google"
-            ? "This account uses Google Sign-In. Please continue with Google."
-            : "Invalid email or password.",
-      });
-    }
-
-    const derived = crypto.scryptSync(cleanPassword, user.salt, 64);
-    const stored = Buffer.from(user.hashHex, "hex");
-    if (derived.length !== stored.length || !crypto.timingSafeEqual(derived, stored)) {
-      return res.status(401).json({ error: "Invalid email or password." });
-    }
-
-    loginAttempts.delete(`auth:${clientIp}`);
-    const { token, expiresAt } = issueUserToken(user);
-    return res.json({ token, expiresAt, user: sanitizeUser(user) });
-  });
-
-  // Google Sign-In / Registration (verifies Google ID Token or OAuth2 Access Token from GIS)
-  app.post("/api/auth/google", async (req: Request, res: Response) => {
-    try {
-      const clientIp = req.ip || "local";
-      if (!checkRateLimit(`google:${clientIp}`)) {
-        return res.status(429).json({
-          error: "Too many Google Sign-In attempts. Please wait a minute and try again.",
-        });
-      }
-
-      const { googleClientId, configError } = getGoogleClientConfig();
-      if (!googleClientId) {
-        return res.status(400).json({
-          error:
-            configError === "invalid_format"
-              ? "VITE_GOOGLE_CLIENT_ID is invalid. Paste your Google OAuth Client ID ending in .apps.googleusercontent.com (not a website URL or Client Secret)."
-              : "Google Sign-In is not configured yet. Add VITE_GOOGLE_CLIENT_ID in Settings > Secrets.",
-        });
-      }
-
-      const { idToken, accessToken } = req.body ?? {};
-      let verifiedEmail = "";
-      let verifiedName = "";
-      let verifiedPicture = "";
-
-      if (typeof idToken === "string" && idToken.trim()) {
-        const verifyRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken.trim())}`
-        );
-        const tokenInfo = (await verifyRes.json()) as {
-          aud?: string;
-          azp?: string;
-          email?: string;
-          email_verified?: string | boolean;
-          name?: string;
-          picture?: string;
-        };
-        const isEmailVerified =
-          tokenInfo.email_verified === true || tokenInfo.email_verified === "true";
-        const matchesClient =
-          tokenInfo.aud === googleClientId || tokenInfo.azp === googleClientId;
-
-        if (!verifyRes.ok || !matchesClient || !isEmailVerified) {
-          return res.status(401).json({
-            error: "Could not verify Google account credential for this OAuth Client ID.",
-          });
-        }
-        verifiedEmail = (tokenInfo.email || "").trim().toLowerCase();
-        verifiedName = (tokenInfo.name || "").trim();
-        verifiedPicture = (tokenInfo.picture || "").trim();
-      } else if (typeof accessToken === "string" && accessToken.trim()) {
-        const cleanAccess = accessToken.trim();
-        const tokenRes = await fetch(
-          `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(cleanAccess)}`
-        );
-        const tokenMeta = (await tokenRes.json()) as {
-          aud?: string;
-          azp?: string;
-        };
-        if (
-          !tokenRes.ok ||
-          (tokenMeta.aud !== googleClientId && tokenMeta.azp !== googleClientId)
-        ) {
-          return res.status(401).json({
-            error: "Google OAuth token does not match configured Client ID.",
-          });
-        }
-
-        const profileRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
-          headers: { Authorization: `Bearer ${cleanAccess}` },
-        });
-        const profile = (await profileRes.json()) as {
-          email?: string;
-          email_verified?: boolean | string;
-          name?: string;
-          picture?: string;
-        };
-        const isEmailVerified =
-          profile.email_verified === true || profile.email_verified === "true";
-        if (!profileRes.ok || !isEmailVerified) {
-          return res.status(401).json({
-            error: "Could not verify Google account profile.",
-          });
-        }
-        verifiedEmail = (profile.email || "").trim().toLowerCase();
-        verifiedName = (profile.name || "").trim();
-        verifiedPicture = (profile.picture || "").trim();
-      } else {
-        return res.status(400).json({ error: "Missing Google credential token." });
-      }
-
-      if (!verifiedEmail) {
-        return res.status(401).json({ error: "Google account email missing." });
-      }
-
-      const existing = usersByEmail.get(verifiedEmail);
-      const user: UserRecord = existing
-        ? {
-            ...existing,
-            name: verifiedName || existing.name,
-            picture: verifiedPicture || existing.picture,
-          }
-        : {
-            id: `usr-${crypto.randomBytes(6).toString("hex")}`,
-            name: verifiedName || verifiedEmail.split("@")[0],
-            email: verifiedEmail,
-            picture: verifiedPicture,
-            provider: "google",
-            createdAt: Date.now(),
-          };
-
-      usersByEmail.set(verifiedEmail, user);
-      const { token, expiresAt } = issueUserToken(user);
-      return res.json({ token, expiresAt, user: sanitizeUser(user) });
-    } catch (err) {
-      console.error("[auth/google] Error:", err);
-      return res.status(500).json({ error: "Failed to verify Google Sign-In." });
-    }
-  });
-
-  // Fetch active authenticated user profile
-  app.get("/api/auth/me", (req: Request, res: Response) => {
-    const auth = req.headers.authorization;
-    if (!auth || !auth.startsWith("Bearer ")) {
-      return res.status(401).json({ error: "Not signed in." });
-    }
-    const decoded = verifyUserToken(auth.slice(7).trim());
-    if (!decoded) {
-      return res.status(401).json({ error: "Session expired." });
-    }
-    const user = usersByEmail.get(decoded.email);
-    if (!user) {
-      return res.status(401).json({ error: "Account not found." });
-    }
-    return res.json({ user: sanitizeUser(user) });
-  });
-
   // Admin auth status
   app.get("/api/admin/status", (_req: Request, res: Response) => {
     return res.json(getPasscodeStatus());
@@ -819,9 +470,7 @@ async function startServer() {
         totalErrors: totals.totalErrors,
         totalWords: totals.totalWords,
         avgLatencyMs,
-        totalUsers: usersByEmail.size,
       },
-      users: Array.from(usersByEmail.values()).map(sanitizeUser),
       toolMetrics,
       logs: activityLogs,
     });
@@ -859,7 +508,7 @@ async function startServer() {
   });
 
   // 1. Paraphraser Endpoint
-  app.post("/api/paraphrase", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/paraphrase", async (req: Request, res: Response) => {
     const started = Date.now();
     const text = req.body?.text;
     const mode = req.body?.mode || "Standard";
@@ -977,7 +626,7 @@ Return JSON with:
   });
 
   // 2. On-demand Word Synonyms Endpoint
-  app.post("/api/synonyms", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/synonyms", async (req: Request, res: Response) => {
     try {
       const { word, sentence, mode = "Standard" } = req.body ?? {};
       if (typeof word !== "string" || !word.trim()) {
@@ -1013,7 +662,7 @@ Return JSON with:
   });
 
   // 3. Sentence Rephrase Alternatives Endpoint
-  app.post("/api/rephrase-sentence", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/rephrase-sentence", async (req: Request, res: Response) => {
     try {
       const { sentence, action = "rephrase", mode = "Standard" } = req.body ?? {};
       if (typeof sentence !== "string" || !sentence.trim()) {
@@ -1049,7 +698,7 @@ Return JSON with:
   });
 
   // 4. Grammar Checker Endpoint
-  app.post("/api/grammar", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/grammar", async (req: Request, res: Response) => {
     const started = Date.now();
     const text = req.body?.text;
     const dialect = req.body?.dialect || "English (US)";
@@ -1177,7 +826,7 @@ If there are no errors, return an empty issues array and identical correctedText
   });
 
   // 5. Summarizer Endpoint
-  app.post("/api/summarize", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/summarize", async (req: Request, res: Response) => {
     const started = Date.now();
     const text = req.body?.text;
     const format = req.body?.format || "bullets";
@@ -1253,7 +902,7 @@ Return JSON with:
   });
 
   // 6. AI Detector Endpoint
-  app.post("/api/ai-detector", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/ai-detector", async (req: Request, res: Response) => {
     const started = Date.now();
     const text = req.body?.text;
     try {
@@ -1335,7 +984,7 @@ Compute an overall "aiProbability" integer (0 to 100) and a clear "verdict" ("Hu
   });
 
   // 7. AI Humanizer Endpoint
-  app.post("/api/humanize", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/humanize", async (req: Request, res: Response) => {
     const started = Date.now();
     const text = req.body?.text;
     const tone = req.body?.tone || "Natural";
@@ -1398,7 +1047,7 @@ Return JSON with:
   });
 
   // 8. Translator Endpoint
-  app.post("/api/translate", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/translate", async (req: Request, res: Response) => {
     const started = Date.now();
     const text = req.body?.text;
     const sourceLang = req.body?.sourceLang || "Auto-detect";
@@ -1458,7 +1107,7 @@ Return JSON with:
   });
 
   // 9. Citation Generator Endpoint
-  app.post("/api/citation", requireUser, async (req: Request, res: Response) => {
+  app.post("/api/citation", async (req: Request, res: Response) => {
     const started = Date.now();
     const { query, style = "APA 7th", sourceType = "Website", fields } = req.body ?? {};
     try {

@@ -6,18 +6,11 @@ import { countWords, downloadTextFile } from "../utils/textDiff";
 interface HumanizerToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
   prefillText?: string;
-  userToken: string | null;
-  onRequireAuth: () => void;
 }
 
 const TONES = ["Natural", "Basic", "Conversational", "Academic"];
 
-export function HumanizerTool({
-  onSaveHistory,
-  prefillText,
-  userToken,
-  onRequireAuth,
-}: HumanizerToolProps) {
+export function HumanizerTool({ onSaveHistory, prefillText }: HumanizerToolProps) {
   const [inputText, setInputText] = useState("");
   const [outputText, setOutputText] = useState("");
   const [improvements, setImprovements] = useState<string[]>([]);
@@ -34,10 +27,6 @@ export function HumanizerTool({
   const outputWords = useMemo(() => countWords(outputText), [outputText]);
 
   const handleHumanize = async () => {
-    if (!userToken) {
-      onRequireAuth();
-      return;
-    }
     if (!inputText.trim()) {
       setErrorMsg("Enter text to humanize.");
       return;
@@ -48,16 +37,9 @@ export function HumanizerTool({
     try {
       const res = await fetch("/api/humanize", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${userToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: inputText, tone }),
       });
-      if (res.status === 401) {
-        onRequireAuth();
-        return;
-      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Humanization failed.");
 

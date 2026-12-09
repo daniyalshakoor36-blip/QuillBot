@@ -5,8 +5,6 @@ import { countWords } from "../utils/textDiff";
 
 interface TranslatorToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
-  userToken: string | null;
-  onRequireAuth: () => void;
 }
 
 const LANGUAGES = [
@@ -28,7 +26,7 @@ const LANGUAGES = [
   "Indonesian",
 ];
 
-export function TranslatorTool({ onSaveHistory, userToken, onRequireAuth }: TranslatorToolProps) {
+export function TranslatorTool({ onSaveHistory }: TranslatorToolProps) {
   const [inputText, setInputText] = useState("");
   const [outputText, setOutputText] = useState("");
   const [sourceLang, setSourceLang] = useState("Auto-detect");
@@ -59,10 +57,6 @@ export function TranslatorTool({ onSaveHistory, userToken, onRequireAuth }: Tran
   };
 
   const handleTranslate = async () => {
-    if (!userToken) {
-      onRequireAuth();
-      return;
-    }
     if (!inputText.trim()) {
       setErrorMsg("Enter text to translate.");
       return;
@@ -73,16 +67,9 @@ export function TranslatorTool({ onSaveHistory, userToken, onRequireAuth }: Tran
     try {
       const res = await fetch("/api/translate", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${userToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: inputText, sourceLang, targetLang, tone }),
       });
-      if (res.status === 401) {
-        onRequireAuth();
-        return;
-      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Translation failed.");
 

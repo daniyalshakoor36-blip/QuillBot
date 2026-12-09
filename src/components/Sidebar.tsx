@@ -9,10 +9,8 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
-  UserCircle2,
 } from "lucide-react";
-import { AuthUser, ToolId } from "../types/quill";
-import type { AuthMode } from "./Header";
+import { ToolId } from "../types/quill";
 
 interface SidebarProps {
   activeTool: ToolId;
@@ -21,9 +19,6 @@ interface SidebarProps {
   onToggleTheme: () => void;
   isAdminOpen: boolean;
   onOpenAdmin: () => void;
-  authView: AuthMode | null;
-  onOpenAuth: (mode: AuthMode) => void;
-  currentUser: AuthUser | null;
   disabledTools?: ToolId[];
 }
 
@@ -100,13 +95,8 @@ export function Sidebar({
   onToggleTheme,
   isAdminOpen,
   onOpenAdmin,
-  authView,
-  onOpenAuth,
-  currentUser,
   disabledTools = [],
 }: SidebarProps) {
-  const isAuthOpen = authView !== null;
-
   return (
     <>
       {/* Desktop Left Tool Rail (QuillBot signature vertical rail) */}
@@ -117,7 +107,7 @@ export function Sidebar({
         <div className="flex flex-col gap-1">
           {TOOL_ITEMS.map((item) => {
             const Icon = item.icon;
-            const isActive = !isAdminOpen && !isAuthOpen && activeTool === item.id;
+            const isActive = !isAdminOpen && activeTool === item.id;
             const isPaused = disabledTools.includes(item.id);
             return (
               <button
@@ -146,69 +136,6 @@ export function Sidebar({
         </div>
 
         <div className="mt-4 pt-3 border-t border-[#E5E9EC] dark:border-[#242D37] space-y-1">
-          {currentUser ? (
-            <button
-              type="button"
-              onClick={() => onOpenAuth("signin")}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                isAuthOpen
-                  ? "bg-[#ECFDF3] dark:bg-[#192F22] text-[#499557] dark:text-[#6EE787]"
-                  : "text-[#4A5568] dark:text-[#A0AEC0] hover:bg-[#F3F6F8] dark:hover:bg-[#1B232C] hover:text-[#1E242B] dark:hover:text-white"
-              }`}
-            >
-              {currentUser.picture ? (
-                <img
-                  src={currentUser.picture}
-                  alt={currentUser.name}
-                  referrerPolicy="no-referrer"
-                  className="w-4 h-4 rounded-full object-cover shrink-0"
-                />
-              ) : (
-                <UserCircle2 className="w-4 h-4 shrink-0" />
-              )}
-              <span className="truncate">{currentUser.name}</span>
-            </button>
-          ) : (
-            <div className="space-y-1 pb-1">
-              <button
-                type="button"
-                onClick={() => onOpenAuth("signin")}
-                className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  authView === "signin"
-                    ? "bg-[#ECFDF3] dark:bg-[#192F22] text-[#499557] dark:text-[#6EE787]"
-                    : "text-[#4A5568] dark:text-[#A0AEC0] hover:bg-[#F3F6F8] dark:hover:bg-[#1B232C] hover:text-[#1E242B] dark:hover:text-white"
-                }`}
-              >
-                <UserCircle2 className="w-4 h-4 shrink-0" />
-                <span>Sign In</span>
-              </button>
-              <div className="grid grid-cols-2 gap-1.5 px-1">
-                <button
-                  type="button"
-                  onClick={() => onOpenAuth("signup")}
-                  className={`py-1.5 px-2 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer text-center ${
-                    authView === "signup"
-                      ? "border-[#499557] bg-[#ECFDF3] dark:bg-[#192F22] text-[#499557] dark:text-[#6EE787]"
-                      : "border-[#E5E9EC] dark:border-[#242D37] text-[#4A5568] dark:text-[#A0AEC0] hover:text-[#1E242B] dark:hover:text-white"
-                  }`}
-                >
-                  Sign Up
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenAuth("register")}
-                  className={`py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer text-center ${
-                    authView === "register"
-                      ? "bg-[#3B8249] text-white"
-                      : "bg-[#499557] hover:bg-[#3B8249] text-white"
-                  }`}
-                >
-                  Register
-                </button>
-              </div>
-            </div>
-          )}
-
           <button
             type="button"
             onClick={onOpenAdmin}
@@ -244,7 +171,7 @@ export function Sidebar({
       <div className="lg:hidden flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
         {TOOL_ITEMS.map((item) => {
           const Icon = item.icon;
-          const isActive = !isAdminOpen && !isAuthOpen && activeTool === item.id;
+          const isActive = !isAdminOpen && activeTool === item.id;
           return (
             <button
               key={item.id}
@@ -261,40 +188,6 @@ export function Sidebar({
             </button>
           );
         })}
-        <button
-          type="button"
-          onClick={() => onOpenAuth("signin")}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border cursor-pointer ${
-            authView === "signin"
-              ? "bg-[#499557] text-white border-[#499557]"
-              : "bg-white dark:bg-[#131920] text-[#4A5568] dark:text-[#A0AEC0] border-[#E5E9EC] dark:border-[#242D37]"
-          }`}
-        >
-          <UserCircle2 className="w-3.5 h-3.5" />
-          <span>{currentUser ? currentUser.name.split(" ")[0] : "Sign In"}</span>
-        </button>
-        {!currentUser && (
-          <>
-            <button
-              type="button"
-              onClick={() => onOpenAuth("signup")}
-              className={`inline-flex items-center px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 border cursor-pointer ${
-                authView === "signup"
-                  ? "bg-[#499557] text-white border-[#499557]"
-                  : "bg-white dark:bg-[#131920] text-[#4A5568] dark:text-[#A0AEC0] border-[#E5E9EC] dark:border-[#242D37]"
-              }`}
-            >
-              Sign Up
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenAuth("register")}
-              className="inline-flex items-center px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 bg-[#499557] text-white cursor-pointer"
-            >
-              Register
-            </button>
-          </>
-        )}
         <button
           type="button"
           onClick={onOpenAdmin}

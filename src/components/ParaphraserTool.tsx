@@ -30,8 +30,6 @@ interface ParaphraserToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
   restoredInput?: string;
   restoredOutput?: string;
-  userToken: string | null;
-  onRequireAuth: () => void;
 }
 
 const MODES: ParaphraseMode[] = [
@@ -86,8 +84,6 @@ export function ParaphraserTool({
   onSaveHistory,
   restoredInput,
   restoredOutput,
-  userToken,
-  onRequireAuth,
 }: ParaphraserToolProps) {
   const [inputText, setInputText] = useState("");
   const [outputText, setOutputText] = useState("");
@@ -122,10 +118,6 @@ export function ParaphraserTool({
   const outputSentences = useMemo(() => countSentences(outputText), [outputText]);
 
   const handleParaphrase = async (overrideMode?: ParaphraseMode) => {
-    if (!userToken) {
-      onRequireAuth();
-      return;
-    }
     const targetMode = overrideMode ?? mode;
     if (!inputText.trim()) {
       setErrorMsg("Enter or paste some text in the left editor first.");
@@ -139,10 +131,7 @@ export function ParaphraserTool({
     try {
       const res = await fetch("/api/paraphrase", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${userToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: inputText,
           mode: targetMode,
@@ -151,10 +140,6 @@ export function ParaphraserTool({
           language,
         }),
       });
-      if (res.status === 401) {
-        onRequireAuth();
-        return;
-      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Unable to paraphrase text.");
@@ -266,23 +251,12 @@ export function ParaphraserTool({
     });
 
     if (cached.length === 0) {
-      if (!userToken) {
-        onRequireAuth();
-        return;
-      }
       try {
         const res = await fetch("/api/synonyms", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${userToken}`,
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ word: cleanWord, sentence, mode }),
         });
-        if (res.status === 401) {
-          onRequireAuth();
-          return;
-        }
         const data = await res.json();
         if (res.ok && Array.isArray(data.synonyms)) {
           setWordSynonymsMap((prev) => ({ ...prev, [cleanWord]: data.synonyms }));
@@ -334,28 +308,17 @@ export function ParaphraserTool({
 
   const handleFetchSentenceAlternatives = async () => {
     if (!activePopover) return;
-    if (!userToken) {
-      onRequireAuth();
-      return;
-    }
     setActivePopover((prev) => (prev ? { ...prev, loadingSentence: true } : null));
     try {
       const res = await fetch("/api/rephrase-sentence", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${userToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sentence: activePopover.sentence,
           action: "rephrase",
           mode,
         }),
       });
-      if (res.status === 401) {
-        onRequireAuth();
-        return;
-      }
       const data = await res.json();
       if (res.ok && Array.isArray(data.alternatives)) {
         setActivePopover((prev) =>

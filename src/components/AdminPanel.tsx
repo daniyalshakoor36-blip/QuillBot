@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { AuthUser, ToolId } from "../types/quill";
+import { ToolId } from "../types/quill";
 import { TOOL_ITEMS } from "./Sidebar";
 
 export interface PublicSiteConfig {
@@ -33,9 +33,7 @@ interface AdminOverview {
     totalErrors: number;
     totalWords: number;
     avgLatencyMs: number;
-    totalUsers?: number;
   };
-  users?: AuthUser[];
   toolMetrics: Record<
     ToolId,
     {
@@ -409,14 +407,10 @@ export function AdminPanel({
 
         <div className="bg-white dark:bg-[#131920] border border-[#E5E9EC] dark:border-[#242D37] rounded-xl p-4">
           <div className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
-            Registered Users / Errors
+            Failed Requests
           </div>
           <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-[#1E242B] dark:text-white">
-            {overview?.summary.totalUsers ?? 0}
-            <span className="text-sm font-normal text-[#64748B] dark:text-[#94A3B8]">
-              {" "}
-              / {overview?.summary.totalErrors ?? 0} err
-            </span>
+            {overview?.summary.totalErrors ?? 0}
           </div>
         </div>
       </div>

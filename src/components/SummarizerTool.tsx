@@ -5,14 +5,12 @@ import { countWords } from "../utils/textDiff";
 
 interface SummarizerToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
-  userToken: string | null;
-  onRequireAuth: () => void;
 }
 
 const SAMPLE_ARTICLE =
   "Remote and hybrid work models have permanently reshaped urban commercial real estate and employee productivity metrics over the past five years. Companies that invest in asynchronous documentation, clear outcome-based expectations, and intentional quarterly offsites consistently report higher retention and lower burnout compared with firms enforcing rigid five-day commutes. Meanwhile, mid-sized cities with reliable fiber broadband and lower housing costs have experienced sustained talent inflows, prompting municipal leaders to modernize transit and mixed-use zoning laws to accommodate distributed professionals.";
 
-export function SummarizerTool({ onSaveHistory, userToken, onRequireAuth }: SummarizerToolProps) {
+export function SummarizerTool({ onSaveHistory }: SummarizerToolProps) {
   const [inputText, setInputText] = useState("");
   const [format, setFormat] = useState<"bullets" | "paragraph">("bullets");
   const [length, setLength] = useState<"short" | "medium" | "long">("medium");
@@ -41,10 +39,6 @@ export function SummarizerTool({ onSaveHistory, userToken, onRequireAuth }: Summ
   }, [inputWords, outputWords]);
 
   const handleSummarize = async () => {
-    if (!userToken) {
-      onRequireAuth();
-      return;
-    }
     if (!inputText.trim()) {
       setErrorMsg("Paste an article, report, or notes to summarize.");
       return;
@@ -55,16 +49,9 @@ export function SummarizerTool({ onSaveHistory, userToken, onRequireAuth }: Summ
     try {
       const res = await fetch("/api/summarize", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${userToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: inputText, format, length, keywords }),
       });
-      if (res.status === 401) {
-        onRequireAuth();
-        return;
-      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Summarization failed.");
 

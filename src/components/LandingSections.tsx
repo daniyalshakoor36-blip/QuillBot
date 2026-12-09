@@ -1,14 +1,12 @@
 import { useState } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { ToolId } from "../types/quill";
-import type { AuthMode } from "./Header";
 import { TOOL_ITEMS } from "./Sidebar";
 import { QuillLogo } from "./QuillLogo";
 
 interface LandingSectionsProps {
   onSelectTool: (tool: ToolId) => void;
   onOpenAdmin: () => void;
-  onOpenAuth: (mode: AuthMode) => void;
 }
 
 const TOOL_DESCRIPTIONS: Record<ToolId, { summary: string; benefit: string }> = {
@@ -111,7 +109,7 @@ const FAQS = [
   },
 ];
 
-export function LandingSections({ onSelectTool, onOpenAdmin, onOpenAuth }: LandingSectionsProps) {
+export function LandingSections({ onSelectTool, onOpenAdmin }: LandingSectionsProps) {
   const [activeWorkflow, setActiveWorkflow] = useState(WORKFLOWS[0].id);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
@@ -320,36 +318,6 @@ export function LandingSections({ onSelectTool, onOpenAdmin, onOpenAuth }: Landi
                 {item.label}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAuth("signin");
-                document.getElementById("workbench-root")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="hover:text-[#499557] transition-colors cursor-pointer"
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAuth("signup");
-                document.getElementById("workbench-root")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="hover:text-[#499557] transition-colors cursor-pointer"
-            >
-              Sign Up
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAuth("register");
-                document.getElementById("workbench-root")?.scrollIntoView({ behavior: "smooth" });
-              }}
-              className="hover:text-[#499557] transition-colors cursor-pointer"
-            >
-              Register
-            </button>
             <button
               type="button"
               onClick={() => {

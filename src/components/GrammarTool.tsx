@@ -14,8 +14,6 @@ import { countWords, downloadTextFile } from "../utils/textDiff";
 
 interface GrammarToolProps {
   onSaveHistory: (item: Omit<HistoryItem, "id" | "createdAt">) => void;
-  userToken: string | null;
-  onRequireAuth: () => void;
 }
 
 const DIALECTS = ["English (US)", "English (UK)", "English (CA)", "English (AU)"];
@@ -23,7 +21,7 @@ const DIALECTS = ["English (US)", "English (UK)", "English (CA)", "English (AU)"
 const SAMPLE_DRAFT =
   "Their are several reasons why clear writing matter in professional communication. First, readers quickly loses focus when sentences contains grammatical errors or unnecessary filler words. Furthermore, consistent punctuation help ensure that your core message are understood accurately.";
 
-export function GrammarTool({ onSaveHistory, userToken, onRequireAuth }: GrammarToolProps) {
+export function GrammarTool({ onSaveHistory }: GrammarToolProps) {
   const [text, setText] = useState("");
   const [dialect, setDialect] = useState("English (US)");
   const [issues, setIssues] = useState<GrammarIssue[]>([]);
@@ -40,10 +38,6 @@ export function GrammarTool({ onSaveHistory, userToken, onRequireAuth }: Grammar
   const wordCount = useMemo(() => countWords(text), [text]);
 
   const handleCheck = async () => {
-    if (!userToken) {
-      onRequireAuth();
-      return;
-    }
     if (!text.trim()) {
       setErrorMsg("Enter or paste text to check grammar and spelling.");
       return;
@@ -54,16 +48,9 @@ export function GrammarTool({ onSaveHistory, userToken, onRequireAuth }: Grammar
     try {
       const res = await fetch("/api/grammar", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${userToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, dialect }),
       });
-      if (res.status === 401) {
-        onRequireAuth();
-        return;
-      }
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Grammar check failed.");
 

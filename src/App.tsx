@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { AdminPanel, PublicSiteConfig } from "./components/AdminPanel";
-import { AuthPage } from "./components/AuthPage";
 import { CitationTool } from "./components/CitationTool";
 import { DetectorTool } from "./components/DetectorTool";
 import { GrammarTool } from "./components/GrammarTool";
-import { AuthMode, Header } from "./components/Header";
+import { Header } from "./components/Header";
 import { HistoryDrawer } from "./components/HistoryDrawer";
 import { HumanizerTool } from "./components/HumanizerTool";
 import { LandingSections } from "./components/LandingSections";
@@ -12,7 +11,7 @@ import { ParaphraserTool } from "./components/ParaphraserTool";
 import { Sidebar, TOOL_ITEMS } from "./components/Sidebar";
 import { SummarizerTool } from "./components/SummarizerTool";
 import { TranslatorTool } from "./components/TranslatorTool";
-import { AuthUser, HistoryItem, ToolId } from "./types/quill";
+import { HistoryItem, ToolId } from "./types/quill";
 
 const HISTORY_STORAGE_KEY = "quillbot_history_v1";
 const THEME_STORAGE_KEY = "quillbot_theme_v1";
@@ -51,13 +50,9 @@ const TOOL_HEADERS: Record<ToolId, { title: string; subtitle: string }> = {
 export default function App() {
   const [activeTool, setActiveTool] = useState<ToolId>("paraphraser");
   const [isAdminView, setIsAdminView] = useState(false);
-  const [authView, setAuthView] = useState<AuthMode | null>(null);
 
-  // Session tokens kept strictly in React memory (never localStorage/sessionStorage)
+  // Admin session token kept strictly in React memory (never localStorage/sessionStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
-  const [userToken, setUserToken] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
-  const [authGateReason, setAuthGateReason] = useState<string | null>(null);
 
   const [siteConfig, setSiteConfig] = useState<PublicSiteConfig>({
     disabledTools: [],
@@ -130,35 +125,11 @@ export default function App() {
 
   const handleSelectTool = (tool: ToolId) => {
     setIsAdminView(false);
-    setAuthView(null);
     setActiveTool(tool);
   };
 
   const handleOpenAdmin = () => {
-    setAuthView(null);
     setIsAdminView(true);
-  };
-
-  const handleOpenAuth = (mode: AuthMode) => {
-    setIsAdminView(false);
-    setAuthGateReason(null);
-    setAuthView(mode);
-  };
-
-  const handleRequireAuth = (actionLabel = "use this tool") => {
-    setAuthGateReason(`Please sign up, register, or sign in to ${actionLabel}.`);
-  };
-
-  const handleAuthSuccess = (token: string, user: AuthUser) => {
-    setUserToken(token);
-    setCurrentUser(user);
-    setAuthView(null);
-    setAuthGateReason(null);
-  };
-
-  const handleSignOut = () => {
-    setUserToken(null);
-    setCurrentUser(null);
   };
 
   const handleSaveHistory = (entry: Omit<HistoryItem, "id" | "createdAt">) => {
@@ -172,7 +143,6 @@ export default function App() {
 
   const handleRestoreHistory = (item: HistoryItem) => {
     setIsAdminView(false);
-    setAuthView(null);
     setActiveTool(item.tool);
     if (item.tool === "paraphraser") {
       setRestoredPair({ input: item.inputText, output: item.outputText });
@@ -182,7 +152,6 @@ export default function App() {
   const handleSendToHumanizer = (text: string) => {
     setHumanizerPrefill(text);
     setIsAdminView(false);
-    setAuthView(null);
     setActiveTool("humanizer");
   };
 
@@ -197,9 +166,6 @@ export default function App() {
         onSelectTool={handleSelectTool}
         historyCount={history.length}
         onOpenHistory={() => setIsHistoryOpen(true)}
-        currentUser={currentUser}
-        authView={authView}
-        onOpenAuth={handleOpenAuth}
       />
 
       {siteConfig.announcement && (
@@ -217,9 +183,6 @@ export default function App() {
             onToggleTheme={() => setIsDark((d) => !d)}
             isAdminOpen={isAdminView}
             onOpenAdmin={handleOpenAdmin}
-            authView={authView}
-            onOpenAuth={handleOpenAuth}
-            currentUser={currentUser}
             disabledTools={siteConfig.disabledTools}
           />
 
@@ -230,14 +193,6 @@ export default function App() {
                 onSetToken={setAdminToken}
                 onExitAdmin={() => setIsAdminView(false)}
                 onConfigUpdated={setSiteConfig}
-              />
-            ) : authView !== null ? (
-              <AuthPage
-                initialMode={authView}
-                currentUser={currentUser}
-                onAuthSuccess={handleAuthSuccess}
-                onSignOut={handleSignOut}
-                onBackToWorkbench={() => setAuthView(null)}
               />
             ) : (
               <>
@@ -274,53 +229,30 @@ export default function App() {
                         onSaveHistory={handleSaveHistory}
                         restoredInput={restoredPair.input}
                         restoredOutput={restoredPair.output}
-                        userToken={userToken}
-                        onRequireAuth={() => handleRequireAuth("paraphrase text")}
                       />
                     )}
                     {activeTool === "grammar" && (
-                      <GrammarTool
-                        onSaveHistory={handleSaveHistory}
-                        userToken={userToken}
-                        onRequireAuth={() => handleRequireAuth("check grammar")}
-                      />
+                      <GrammarTool onSaveHistory={handleSaveHistory} />
                     )}
                     {activeTool === "detector" && (
                       <DetectorTool
                         onSaveHistory={handleSaveHistory}
                         onSendToHumanizer={handleSendToHumanizer}
-                        userToken={userToken}
-                        onRequireAuth={() => handleRequireAuth("scan for AI content")}
                       />
                     )}
                     {activeTool === "humanizer" && (
                       <HumanizerTool
                         onSaveHistory={handleSaveHistory}
                         prefillText={humanizerPrefill}
-                        userToken={userToken}
-                        onRequireAuth={() => handleRequireAuth("humanize text")}
                       />
                     )}
                     {activeTool === "summarizer" && (
-                      <SummarizerTool
-                        onSaveHistory={handleSaveHistory}
-                        userToken={userToken}
-                        onRequireAuth={() => handleRequireAuth("summarize text")}
-                      />
+                      <SummarizerTool onSaveHistory={handleSaveHistory} />
                     )}
                     {activeTool === "translator" && (
-                      <TranslatorTool
-                        onSaveHistory={handleSaveHistory}
-                        userToken={userToken}
-                        onRequireAuth={() => handleRequireAuth("translate text")}
-                      />
+                      <TranslatorTool onSaveHistory={handleSaveHistory} />
                     )}
-                    {activeTool === "citation" && (
-                      <CitationTool
-                        userToken={userToken}
-                        onRequireAuth={() => handleRequireAuth("generate citations")}
-                      />
-                    )}
+                    {activeTool === "citation" && <CitationTool />}
                   </>
                 )}
               </>
@@ -331,28 +263,8 @@ export default function App() {
         <LandingSections
           onSelectTool={handleSelectTool}
           onOpenAdmin={handleOpenAdmin}
-          onOpenAuth={handleOpenAuth}
         />
       </main>
-
-      {authGateReason && !userToken && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Sign up or sign in required"
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <AuthPage
-            initialMode="signup"
-            currentUser={currentUser}
-            onAuthSuccess={handleAuthSuccess}
-            onSignOut={handleSignOut}
-            onBackToWorkbench={() => setAuthGateReason(null)}
-            gateMessage={authGateReason}
-            isModal
-          />
-        </div>
-      )}
 
       <HistoryDrawer
         isOpen={isHistoryOpen}

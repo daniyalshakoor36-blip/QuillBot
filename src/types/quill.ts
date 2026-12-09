@@ -69,12 +69,3 @@ export interface HistoryItem {
   meta: string;
   createdAt: number;
 }
-
-export interface AuthUser {
-  id: string;
-  name: string;
-  email: string;
-  picture: string;
-  provider: "email" | "google";
-  createdAt: number;
-}
